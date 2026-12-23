@@ -23,4 +23,3 @@ Ele imprime o fingerprint de aprovação; confira as permissões (só `settings:
 orca plugin validate . && orca plugin check . && orca plugin test .
 ```
 
-`src/sdd.ts` é o mesmo parser da versão Claude Code em `claude-code/sdd-progress/hooks/lib/sdd.ts` (copiado, não compartilhado).

@@ -1,6 +1,5 @@
 # orca-sdd-plugin
 
-Mostra o andamento das specs do SDD (Spec Kit) de um projeto. Duas versões independentes:
+Plugin do **Orca** que mostra, num painel na barra lateral direita, o andamento das specs do SDD (Spec Kit) de um projeto.
 
-- [`orca/sdd-progress`](orca/sdd-progress): plugin do **Orca** (painel na barra lateral direita). Use esta no Orca.
-- [`claude-code/`](claude-code): plugin do **Claude Code** (`/specs`), separado, com seu próprio marketplace.
+O plugin fica em [`orca/sdd-progress`](orca/sdd-progress).

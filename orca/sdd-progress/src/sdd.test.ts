@@ -11,7 +11,7 @@ import {
   sortSpecNames,
 } from './sdd'
 
-// Pequeno `expect` sobre assert, para manter os mesmos casos da versão do Claude Code.
+// Pequeno `expect` sobre assert.
 function expect(actual: unknown) {
   return {
     toBe: (x: unknown) => assert.equal(actual, x),
