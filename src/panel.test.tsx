@@ -22,6 +22,7 @@ const snap: Snapshot = {
       resultFiles: [],
       branch: '002-nova',
       pr: { number: 7, state: 'OPEN', url: 'https://github.com/o/r/pull/7' },
+      files: { specify: 'spec.md', plan: 'plan.md', tasks: 'tasks.md', implement: 'tasks.md' },
     },
     {
       name: '001-velha',
@@ -35,10 +36,11 @@ const snap: Snapshot = {
       resultFiles: [],
       branch: null,
       pr: null,
+      files: {},
     },
   ] },
     { id: 'app-mobile', name: 'app-mobile', path: 'X:/p/app-mobile', error: null, currentBranch: null, prNote: 'sem remote', specs: [
-      { name: '001-search', stage: 'specify', total: 0, done: 0, groups: [], testTasks: { total: 0, done: 0 }, checklists: [], testNotes: [], resultFiles: [], branch: null, pr: null },
+      { name: '001-search', stage: 'specify', total: 0, done: 0, groups: [], testTasks: { total: 0, done: 0 }, checklists: [], testNotes: [], resultFiles: [], branch: null, pr: null, files: {} },
     ] },
   ],
 }
@@ -78,5 +80,46 @@ test('filtros de pendentes/finalizadas e seletor de projeto', async () => {
   assert.ok(view.find({ text: /001-velha/ }))
   assert.ok(!view.find({ text: /002-nova/ }))
   assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('etapa com arquivo é link e abre; sem arquivo é só texto', async () => {
+  const opened: unknown[] = []
+  const host = mockHost({
+    requests: {
+      'sdd.snapshot': () => ({ unchanged: false, snapshot: snap }),
+      'sdd.folders': () => [],
+      'sdd.open': input => {
+        opened.push(input)
+        return { error: opened.length > 1 ? 'pasta fora do Orca' : null }
+      },
+    },
+  })
+  const view = await mount(panel, { host })
+  assert.ok(view.find({ type: 'Link', text: 'Planejar' }))
+  assert.equal(view.find({ type: 'Link', text: 'Concluída' }), null)
+  await view.press({ type: 'Link', text: 'Planejar' })
+  assert.deepEqual(opened, [{ projectId: '.', spec: '002-nova', stage: 'plan' }])
+  await view.press({ type: 'Link', text: 'Tarefas' })
+  assert.ok(view.find({ text: /pasta fora do Orca/ }))
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('escolher a pasta pela lista ou pelo campo grava a configuração', async () => {
+  const host = mockHost({
+    requests: {
+      'sdd.snapshot': () => ({ unchanged: false, snapshot: snap }),
+      'sdd.folders': () => [{ name: 'outro', path: 'X:/outro' }],
+    },
+  })
+  const view = await mount(panel, { host })
+  await view.toggle({ label: 'Pasta do projeto' })
+  await view.select({ label: 'Projetos do Orca' }, 'X:/outro')
+  assert.equal(host.data().settings.projectPath, 'X:/outro')
+  await view.type({ label: 'Outra pasta' }, 'X:/digitada', { submit: true })
+  assert.equal(host.data().settings.projectPath, 'X:/digitada')
+  assert.deepEqual(view.errors, [])
+  assert.deepEqual(view.refusals, [])
   await view.unmount()
 })

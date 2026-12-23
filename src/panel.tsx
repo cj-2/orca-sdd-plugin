@@ -7,6 +7,7 @@ import {
   Callout,
   Collapsible,
   Heading,
+  Input,
   KeyValue,
   Link,
   Progress,
@@ -17,13 +18,14 @@ import {
   Row,
   Select,
   set,
+  settings,
   Skeleton,
   Stack,
   Text,
   type PanelContext,
 } from 'orca'
 
-import type { ProjectInfo, Snapshot, SpecInfo } from './protocol'
+import type { Folder, ProjectInfo, Snapshot, SpecInfo } from './protocol'
 
 const POLL_MS = 5000
 
@@ -34,6 +36,9 @@ const busy = atom(false)
 type Filter = 'all' | 'pending' | 'done'
 const filter = atom<Filter>('all')
 const projectSel = atom<string>('all')
+const folders = atom<Folder[]>([])
+const draft = atom('')
+const openError = atom<string | null>(null)
 
 const STAGE_LABEL: Record<SpecInfo['stage'], string> = {
   specify: 'Especificar',
@@ -61,10 +66,88 @@ async function refresh(force: boolean): Promise<void> {
   }
 }
 
+// Sem a lista (permissão ou versão do Orca), o campo de caminho continua servindo.
+async function loadFolders(): Promise<void> {
+  try {
+    set(folders, await plugin.request('sdd.folders', {}))
+  } catch {
+    set(folders, [])
+  }
+}
+
+async function chooseFolder(path: string): Promise<void> {
+  const value = path.trim()
+  if (!value) return
+  try {
+    await settings.set('projectPath', value)
+  } catch (err) {
+    set(failure, `Falha ao salvar a pasta: ${(err as Error).message}`)
+    return
+  }
+  set(draft, '')
+  set(projectSel, 'all')
+  set(openError, null)
+  await refresh(true)
+}
+
+async function openStage(projectId: string, spec: string, stage: SpecInfo['stage']): Promise<void> {
+  set(openError, null)
+  try {
+    const { error } = await plugin.request('sdd.open', { projectId, spec, stage })
+    set(openError, error)
+  } catch (err) {
+    set(openError, `Falha ao abrir o arquivo: ${(err as Error).message}`)
+  }
+}
+
 export function setup(ctx: PanelContext): void {
   void refresh(true)
+  void loadFolders()
   const timer = setInterval(() => void refresh(false), POLL_MS)
   ctx.subscriptions.push({ dispose: () => clearInterval(timer) })
+}
+
+const STAGES = Object.keys(STAGE_LABEL) as SpecInfo['stage'][]
+
+function Stages({ s, projectId }: { s: SpecInfo; projectId: string }) {
+  return (
+    <Row gap="sm" wrap>
+      {STAGES.map(stage => {
+        const label = stage === 'tasks' ? 'Tarefas' : STAGE_LABEL[stage]
+        return s.files[stage] ? (
+          <Link key={`${s.name}-${stage}`} onPress={() => openStage(projectId, s.name, stage)}>{label}</Link>
+        ) : (
+          <Text key={`${s.name}-${stage}`} muted>{label}</Text>
+        )
+      })}
+    </Row>
+  )
+}
+
+function FolderPicker({ root, open }: { root: string; open: boolean }) {
+  const list = read(folders)
+  const value = read(draft)
+  const current = list.find(f => f.path.toLowerCase() === root.toLowerCase())
+  return (
+    <Collapsible title="Pasta do projeto" description={root} defaultOpen={open}>
+      <Stack gap="sm">
+        {list.length > 0 && (
+          <Select
+            label="Projetos do Orca"
+            value={current?.path ?? ''}
+            placeholder="Escolha um projeto"
+            onChange={chooseFolder}
+            options={list.slice(0, 500).map(f => ({ value: f.path, label: f.name }))}
+          />
+        )}
+        <Input label="Outra pasta" value={value} placeholder="Caminho completo; Enter para usar"
+          onChange={v => set(draft, v)} onSubmit={chooseFolder} />
+        <Button size="sm" variant="outline" disabled={!value.trim()} onPress={() => chooseFolder(value)}>
+          Usar pasta
+        </Button>
+      </Stack>
+    </Collapsible>
+  )
 }
 
 function testsLine(s: SpecInfo): string {
@@ -79,7 +162,7 @@ function testsLine(s: SpecInfo): string {
   return s.testNotes.length > 0 ? 'ver verification.md' : 'sem dados'
 }
 
-function SpecCard({ s, current, prNote }: { s: SpecInfo; current: boolean; prNote: string | null }) {
+function SpecCard({ s, projectId, current, prNote }: { s: SpecInfo; projectId: string; current: boolean; prNote: string | null }) {
   const running = s.stage !== 'done'
   const git = s.branch ?? 'sem branch'
   const pr = s.pr ? `PR #${s.pr.number} (${s.pr.state.toLowerCase()})` : prNote ? 'PR: sem dados' : 'sem PR'
@@ -92,6 +175,7 @@ function SpecCard({ s, current, prNote }: { s: SpecInfo; current: boolean; prNot
             <Badge tone={running ? 'warning' : 'success'}>{STAGE_LABEL[s.stage]}</Badge>
             {current && <Badge tone="accent">branch atual</Badge>}
           </Row>
+          <Stages s={s} projectId={projectId} />
           <KeyValue
             items={[
               s.total > 0
@@ -132,7 +216,7 @@ function ProjectSection({ p, filt, open }: { p: ProjectInfo; filt: Filter; open:
             <Text muted size="xs">Nenhuma spec {filt === 'pending' ? 'pendente' : 'finalizada'} neste projeto.</Text>
           )}
           {shown.map(s => (
-            <SpecCard key={s.name} s={s} current={p.currentBranch === s.name} prNote={p.prNote} />
+            <SpecCard key={s.name} s={s} projectId={p.id} current={p.currentBranch === s.name} prNote={p.prNote} />
           ))}
         </Stack>
       </Collapsible>
@@ -160,9 +244,11 @@ export default function Panel() {
         </Button>
       </Row>
       {err && <Callout tone="danger" title="Erro">{err}</Callout>}
+      {read(openError) && <Callout tone="warning">{read(openError)}</Callout>}
       {!snap && !err && <Skeleton lines={4} label="Carregando specs" />}
       {snap && (
         <Stack gap="md">
+          <FolderPicker root={snap.root} open={Boolean(snap.error)} />
           <Select
             label="Projeto"
             value={sel}
@@ -186,7 +272,6 @@ export default function Panel() {
           <Text muted size="xs">
             {snap.projects.length} projetos · {all.length} specs · {pendingN} pendentes · lido <RelativeTime at={snap.loadedAt} />
           </Text>
-          <Text muted size="xs" truncate>{snap.root}</Text>
           {snap.error && <Callout tone="warning">{snap.error}</Callout>}
           {projects.map(p => (
             <ProjectSection key={p.id} p={p} filt={filt} open={sel !== 'all' || p.specs.some(isPending)} />

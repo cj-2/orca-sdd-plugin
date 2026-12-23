@@ -1,5 +1,6 @@
 // Worker em Node. SOMENTE LEITURA sobre o projeto: usa só readdir/readFile/stat e, para git/gh,
 // subcomandos de consulta (for-each-ref, rev-parse, pr list). Nada é escrito, nenhum teste roda.
+// Do Orca usa só: lista de projetos/workspaces, mostrar um workspace e abrir arquivo no editor.
 import { execFile } from 'node:child_process'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import type { OrcaWorkerApi } from 'orca/worker'
@@ -8,11 +9,13 @@ import type { ProjectInfo, Snapshot, SpecInfo } from './protocol'
 import {
   extractTestNotes,
   inferStage,
+  locateInWorkspace,
   matchBranch,
   matchPr,
   parseChecklist,
   parseTasks,
   sortSpecNames,
+  stageFiles,
   type Pr,
 } from './sdd'
 
@@ -190,6 +193,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         resultFiles,
         branch: matchBranch(name, g.refs),
         pr: matchPr(name, g.prs),
+        files: stageFiles(files, specText, t.done),
       })
     }
     let error: string | null = null
@@ -198,6 +202,34 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     return { id: p.id, name: p.name, path: p.path, error, currentBranch: g.currentBranch, prNote: g.prNote, specs }
   }
+
+  const isLocal = (hostId: string | null) => hostId === null || hostId === 'local'
+
+  orca.panels.handle('sdd.folders', async () => {
+    const { projects } = await orca.host.call('project.list')
+    return projects
+      .filter(p => isLocal(p.hostId) && !p.hidden)
+      .map(p => ({ name: p.name, path: p.path.replace(/\\/g, '/').replace(/\/+$/, '') }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+  })
+
+  orca.panels.handle('sdd.open', async ({ projectId, spec, stage }) => {
+    const project = (await discover(await rootPath())).find(p => p.id === projectId)
+    // Só nomes NNN-slug sem separadores: o painel não escolhe caminhos.
+    if (!project || sortSpecNames([spec]).length === 0 || /[\\/]/.test(spec)) return { error: 'Spec não encontrada.' }
+    const dir = project.path + '/specs/' + spec
+    const names = new Set((await list(dir)).filter(e => e.isFile).map(e => e.name))
+    const specText = names.has('spec.md') ? await text(dir + '/spec.md') : undefined
+    const tasksText = names.has('tasks.md') ? await text(dir + '/tasks.md') : undefined
+    const file = stageFiles(names, specText, tasksText ? parseTasks(tasksText).done : 0)[stage]
+    if (!file) return { error: 'Esta etapa não tem arquivo.' }
+    const { workspaces } = await orca.host.call('workspace.list')
+    const found = locateInWorkspace(dir + '/' + file, workspaces.filter(w => isLocal(w.hostId)))
+    if (!found) return { error: 'A pasta ' + project.path + ' não está no Orca. Adicione-a ao Orca para abrir os arquivos.' }
+    await orca.host.call('workspace.open', { workspaceId: found.workspace.id })
+    await orca.host.call('editor.open', { workspaceId: found.workspace.id, path: found.path })
+    return { error: null }
+  })
 
   orca.panels.handle('sdd.snapshot', async ({ since, force }) => {
     const root = await rootPath()

@@ -158,3 +158,40 @@ export function matchPr(spec: string, prs: Pr[]): { number: number; state: strin
   if (!p) return null
   return { number: p.number, state: p.state, url: p.url }
 }
+
+/**
+ * Arquivo que cada etapa abre. Clarificar só tem arquivo quando spec.md traz esclarecimentos;
+ * Implementar acompanha o progresso em tasks.md; Concluída é registrada em verification.md.
+ */
+export function stageFiles(files: ReadonlySet<string>, specText: string | undefined, tasksDone: number): Partial<Record<Stage, string>> {
+  const out: Partial<Record<Stage, string>> = {}
+  if (files.has('spec.md')) {
+    out.specify = 'spec.md'
+    if (needsClarify(specText)) out.clarify = 'spec.md'
+  }
+  if (files.has('plan.md')) out.plan = 'plan.md'
+  if (files.has('tasks.md')) {
+    out.tasks = 'tasks.md'
+    if (tasksDone > 0) out.implement = 'tasks.md'
+  }
+  if (files.has('verification.md')) out.done = 'verification.md'
+  return out
+}
+
+/** O workspace mais específico que contém o arquivo, e o caminho do arquivo relativo à raiz dele. */
+export function locateInWorkspace<T extends { path: string }>(file: string, workspaces: T[]): { workspace: T; path: string } | null {
+  const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '')
+  const target = norm(file)
+  // Caminhos do Windows não diferenciam maiúsculas; os demais sim.
+  const key = (p: string) => (/^[a-z]:/i.test(p) ? p.toLowerCase() : p)
+  let best: { workspace: T; path: string } | null = null
+  let length = 0
+  for (const workspace of workspaces) {
+    const root = norm(workspace.path)
+    if (root.length > length && key(target).startsWith(key(root) + '/')) {
+      best = { workspace, path: target.slice(root.length + 1) }
+      length = root.length
+    }
+  }
+  return best
+}

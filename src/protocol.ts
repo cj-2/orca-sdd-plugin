@@ -13,7 +13,14 @@ export type SpecInfo = {
   resultFiles: string[]
   branch: string | null
   pr: { number: number; state: string; url: string } | null
+  /** Arquivo de cada etapa, relativo à pasta da spec; etapa sem arquivo fica de fora. */
+  files: StageFiles
 }
+
+export type StageFiles = Partial<Record<SpecInfo['stage'], string>>
+
+/** Um projeto registrado no Orca, neste computador. */
+export type Folder = { name: string; path: string }
 
 /** Um projeto com pasta specs/: a raiz configurada ou um subprojeto direto dela (ex.: app-mobile). */
 export type ProjectInfo = {
@@ -40,6 +47,13 @@ declare module 'orca' {
     'sdd.snapshot': {
       input: { since?: string; force?: boolean }
       output: { unchanged: true; signature: string } | { unchanged: false; snapshot: Snapshot }
+    }
+    /** Projetos do Orca, para escolher a pasta no painel. */
+    'sdd.folders': { input: Record<string, never>; output: Folder[] }
+    /** Abre no editor do Orca o arquivo de uma etapa. O worker monta o caminho; o painel não o informa. */
+    'sdd.open': {
+      input: { projectId: string; spec: string; stage: SpecInfo['stage'] }
+      output: { error: string | null }
     }
   }
 }
