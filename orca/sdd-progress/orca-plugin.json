@@ -1,0 +1,41 @@
+{
+  "manifestVersion": 2,
+  "id": "sdd-progress",
+  "name": "Specs SDD",
+  "version": "0.1.0",
+  "description": "Painel lateral em português com o andamento das specs do SDD (Spec Kit): etapa, tarefas, testes e branch/PR. Somente leitura.",
+  "engines": {
+    "orca": ">=1.4.246"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "specs",
+        "title": "Specs SDD",
+        "icon": "layers",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "settings": [
+      {
+        "key": "projectPath",
+        "title": "Caminho do projeto",
+        "description": "Pasta do projeto que contém specs/<NNN-nome>/ (somente leitura).",
+        "type": "string",
+        "default": "D:/dev/projetos/tp"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "settings:own"
+    }
+  ],
+  "author": {
+    "name": "Carlos Júnior"
+  }
+}
